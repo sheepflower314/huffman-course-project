@@ -14,6 +14,8 @@ CHUNK_SIZE = 64 * 1024
 FIXED_HEADER = Struct(">4sBQQH")
 MAGIC = b"HUF1"
 MODE_IDS = {"path": 0, "canonical": 1}
+DECODERS = ("table", "bitwise")
+PREFIX_BITS = 8
 
 
 @dataclass
@@ -230,16 +232,23 @@ def _decode_tree(codes):
     return nodes
 
 
-def _read_payload(reader, writer, nodes, original_size, payload_bits):
-    bits_left = payload_bits
-    node = decoded = 0
+def _payload_chunks(reader, bits_left):
     while bits_left:
         chunk = _read_exact(reader, min(CHUNK_SIZE, (bits_left + 7) // 8))
+        valid_bits = min(bits_left, len(chunk) * 8)
+        padding = len(chunk) * 8 - valid_bits
+        if padding and chunk[-1] & ((1 << padding) - 1):
+            raise ValueError("nonzero payload padding")
+        bits_left -= valid_bits
+        yield chunk, valid_bits, bits_left == 0
+
+
+def _read_payload(reader, writer, nodes, original_size, payload_bits):
+    node = decoded = 0
+    for chunk, bits_left, _ in _payload_chunks(reader, payload_bits):
         output = bytearray()
         for byte in chunk:
             count = min(bits_left, 8)
-            if count < 8 and byte & ((1 << (8 - count)) - 1):
-                raise ValueError("nonzero payload padding")
             for shift in range(7, 7 - count, -1):
                 node = nodes[node][(byte >> shift) & 1]
                 if node is None:
@@ -256,11 +265,71 @@ def _read_payload(reader, writer, nodes, original_size, payload_bits):
         raise ValueError("incomplete codeword, incorrect output length or trailing data")
 
 
-def decode_file(source: Path, target: Path) -> None:
-    """Recover the original bytes using only the compressed file."""
+def _prefix_table(codes):
+    table = [None] * (1 << PREFIX_BITS)
+    for symbol, (code, length) in codes.items():
+        if length <= PREFIX_BITS:
+            suffix_count = 1 << (PREFIX_BITS - length)
+            start = code * suffix_count
+            table[start:start + suffix_count] = [(symbol, length)] * suffix_count
+    return table
+
+
+def _read_payload_table(reader, writer, nodes, original_size, payload_bits, table):
+    buffer = buffered = node = decoded = fallback_symbols = 0
+    prefix_mask = (1 << PREFIX_BITS) - 1
+    for chunk, bits_left, final_chunk in _payload_chunks(reader, payload_bits):
+        output = bytearray()
+        for byte in chunk:
+            count = min(bits_left, 8)
+            bits_left -= count
+            buffer = (buffer << count) | (byte >> (8 - count))
+            buffered += count
+            # Keep up to seven bits for the next byte, except at end of input.
+            minimum = 1 if final_chunk and bits_left == 0 else PREFIX_BITS
+            while buffered >= minimum:
+                if node == 0 and buffered >= PREFIX_BITS:
+                    entry = table[(buffer >> (buffered - PREFIX_BITS)) & prefix_mask]
+                    if entry is not None:
+                        symbol, length = entry
+                        output.append(symbol)
+                        buffered -= length
+                        continue
+                # Long codes and the final short window use the validated tree.
+                buffered -= 1
+                node = nodes[node][(buffer >> buffered) & 1]
+                if node is None:
+                    raise ValueError("invalid bit sequence")
+                if node < 0:
+                    output.append(~node)
+                    fallback_symbols += 1
+                    node = 0
+            buffer &= (1 << buffered) - 1
+        decoded += len(output)
+        if decoded > original_size:
+            raise ValueError("decoded length exceeds header")
+        writer.write(output)
+    if node != 0 or decoded != original_size or reader.read(1):
+        raise ValueError("incomplete codeword, incorrect output length or trailing data")
+    return decoded - fallback_symbols
+
+
+def decode_file(source: Path, target: Path, *, decoder: str = "table", stats: dict | None = None) -> None:
+    """Restore an HUF1 file and populate optional decode metrics after success."""
+    if decoder not in DECODERS:
+        raise ValueError("decoder must be table or bitwise")
     source, target = _paths(source, target)
+    prefix_hits = table_build_ms = None
     with source.open("rb") as reader:
         size, bits, codes = _read_header(reader)
         nodes = _decode_tree(codes)
         with _output(target) as writer:
-            _read_payload(reader, writer, nodes, size, bits)
+            if decoder == "table":
+                started = perf_counter()
+                table = _prefix_table(codes)
+                table_build_ms = (perf_counter() - started) * 1000
+                prefix_hits = _read_payload_table(reader, writer, nodes, size, bits, table)
+            else:
+                _read_payload(reader, writer, nodes, size, bits)
+    if stats is not None:
+        stats.update(output_bytes=size, table_build_ms=table_build_ms, prefix_hits=prefix_hits)

@@ -4,8 +4,9 @@ import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
+from unittest.mock import patch
 
-from huffman import decode_file, encode_file
+from huffman import DECODERS, decode_file, encode_file
 
 
 def optimal_bits(data):
@@ -33,8 +34,9 @@ class HuffmanTests(unittest.TestCase):
     def roundtrip(self, data, mode):
         self.source.write_bytes(data)
         stats = encode_file(self.source, self.packed, mode)
-        decode_file(self.packed, self.restored)
-        self.assertEqual(self.restored.read_bytes(), data)
+        for decoder in DECODERS:
+            decode_file(self.packed, self.restored, decoder=decoder)
+            self.assertEqual(self.restored.read_bytes(), data)
         self.assertEqual(stats["compressed_bytes"], self.packed.stat().st_size)
         self.assertEqual(stats["payload_bits"], optimal_bits(data))
         return stats
@@ -81,12 +83,40 @@ class HuffmanTests(unittest.TestCase):
                 "nonzero padding": valid[:-1] + bytes([valid[-1] | 1]),
             }
             for label, damaged in corruptions.items():
-                with self.subTest(mode=mode, damage=label):
-                    self.packed.write_bytes(damaged)
-                    self.restored.write_bytes(b"existing output")
-                    with self.assertRaises(ValueError):
-                        decode_file(self.packed, self.restored)
-                    self.assertEqual(self.restored.read_bytes(), b"existing output")
+                self.packed.write_bytes(damaged)
+                for decoder in DECODERS:
+                    with self.subTest(mode=mode, damage=label, decoder=decoder):
+                        self.restored.write_bytes(b"existing output")
+                        with self.assertRaises(ValueError):
+                            decode_file(self.packed, self.restored, decoder=decoder)
+                        self.assertEqual(self.restored.read_bytes(), b"existing output")
+
+    def test_prefix_lookup_falls_back_for_long_codes_across_chunks(self):
+        frequencies = [1, 1]
+        for _ in range(10):
+            frequencies.append(sum(frequencies[-2:]))
+        data = bytearray(b"".join(bytes([s]) * count for s, count in enumerate(frequencies)))
+        random.Random(127).shuffle(data)
+        for mode in ("path", "canonical"):
+            with self.subTest(mode=mode), patch("huffman.CHUNK_SIZE", 3):
+                stats = self.roundtrip(data, mode)
+                long_symbols = sum(count for _, count, word in stats["codes"] if len(word) > 8)
+                self.assertGreater(long_symbols, 0)
+                metrics = {}
+                decode_file(self.packed, self.restored, stats=metrics)
+                self.assertEqual(self.restored.read_bytes(), data)
+                self.assertEqual(metrics["output_bytes"], len(data))
+                self.assertGreater(metrics["prefix_hits"], 0)
+                self.assertLessEqual(metrics["prefix_hits"], len(data) - long_symbols)
+
+    def test_prefix_lookup_rejects_unassigned_branch(self):
+        self.roundtrip(b"A" * 8, "canonical")
+        valid = self.packed.read_bytes()
+        self.packed.write_bytes(valid[:-1] + b"\x80")
+        self.restored.write_bytes(b"existing output")
+        with self.assertRaisesRegex(ValueError, "invalid bit sequence"):
+            decode_file(self.packed, self.restored)
+        self.assertEqual(self.restored.read_bytes(), b"existing output")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,13 @@
+file	encoding_mode	decoder	runs	output_bytes	compressed_bytes	payload_bits	decode_ms	throughput_mib_s	table_build_ms	prefix_hits	prefix_hit_rate_pct	roundtrip_ok
+medium_1MiB_skewed.bin	canonical	table	3	1048576	328760	2629640	364.402	2.744	0.0186	1048572	99.999619	true
+medium_1MiB_skewed.bin	canonical	bitwise	3	1048576	328760	2629640	461.34	2.168				true
+medium_1MiB_uniform.bin	canonical	table	3	1048576	1049111	8388608	610.541	1.638	0.2145	1048576	100.0	true
+medium_1MiB_uniform.bin	canonical	bitwise	3	1048576	1049111	8388608	1312.34	0.762				true
+medium_1MiB_logs.txt	canonical	table	3	1048576	677220	5416728	526.535	1.899	0.0547	1022581	97.520924	true
+medium_1MiB_logs.txt	canonical	bitwise	3	1048576	677220	5416728	876.943	1.14				true
+large_5MiB_skewed.bin	canonical	table	3	5242880	1644205	13153194	1772.34	2.821	0.0209	5242877	99.999943	true
+large_5MiB_skewed.bin	canonical	bitwise	3	5242880	1644205	13153194	2290.668	2.183				true
+large_5MiB_uniform.bin	canonical	table	3	5242880	5243415	41943040	2881.309	1.735	0.1156	5242880	100.0	true
+large_5MiB_uniform.bin	canonical	bitwise	3	5242880	5243415	41943040	6620.666	0.755				true
+large_5MiB_logs.txt	canonical	table	3	5242880	3386088	27087672	2614.746	1.912	0.0623	5141553	98.067341	true
+large_5MiB_logs.txt	canonical	bitwise	3	5242880	3386088	27087672	4407.037	1.135				true

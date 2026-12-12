@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from time import perf_counter
 
-from huffman import MODE_IDS, decode_file, encode_file
+from huffman import DECODERS, MODE_IDS, decode_file, encode_file
 
 
 def write_tsv(path, columns, rows):
@@ -36,7 +36,22 @@ def distinct_paths(paths):
 
 def execute(args):
     if args.command == "decode":
-        decode_file(args.input, args.out)
+        distinct_paths([args.input, args.out, args.stats])
+        metrics = {} if args.stats else None
+        started = perf_counter()
+        decode_file(args.input, args.out, decoder=args.decoder, stats=metrics)
+        seconds = perf_counter() - started
+        if metrics is not None:
+            size = metrics["output_bytes"]
+            hits = metrics["prefix_hits"]
+            build_ms = metrics["table_build_ms"]
+            row = {"file": args.input.name, "decoder": args.decoder, "output_bytes": size,
+                   "decode_ms": round(seconds * 1000, 3),
+                   "throughput_mib_s": round(size / (1024 ** 2 * seconds), 3),
+                   "table_build_ms": None if build_ms is None else round(build_ms, 3),
+                   "prefix_hits": hits,
+                   "prefix_hit_rate_pct": None if hits is None or not size else round(100 * hits / size, 6)}
+            write_tsv(args.stats, row.keys(), [row.values()])
         print(f"Restored {args.out.stat().st_size} bytes to {args.out}")
         return
 
@@ -73,6 +88,9 @@ def main():
     encode.add_argument("--codes", type=Path, help="write byte, frequency and code as TSV")
     encode.add_argument("--stats", type=Path, help="verify by decoding, then write a TSV")
     decode = commands.add_parser("decode", help="restore using only the HUF1 file")
+    decode.add_argument("--decoder", choices=DECODERS, default="table",
+                        help="use the 8-bit prefix table (default) or the bitwise reference decoder")
+    decode.add_argument("--stats", type=Path, help="write decoding time, throughput and prefix-table metrics as TSV")
     for command in (encode, decode):
         command.add_argument("input", type=Path)
         command.add_argument("--out", type=Path, required=True)

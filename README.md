@@ -20,11 +20,31 @@ fc.exe /b student_data\04_huffman\demo_input.txt work\canonical.txt
 
 样例 `AAAAABBC` 共 8 字节。树路径版的 A、B、C 分别用 `1`、`01`、`00`，规范版用 `0`、`10`、`11`。两者正文都是 11 位，补齐后占 2 字节。加上文件头分别为 **32 字节和 31 字节**。仓库的 [样例输出](results/demo/) 可直接检查。
 
+## 对比两种解码器
+
+`decode` 默认使用前缀查表。下面对同一个压缩文件分别执行查表和逐位解码，并比较还原文件。
+
+```powershell
+python main.py decode results/demo/canonical.huf --decoder table --out work/table.txt --stats work/table.decode.tsv
+python main.py decode results/demo/canonical.huf --decoder bitwise --out work/bitwise.txt --stats work/bitwise.decode.tsv
+fc.exe /b work\table.txt work\bitwise.txt
+```
+
+解压的 `--stats` 记录总耗时 `decode_ms`、按还原字节数计算的吞吐量 `throughput_mib_s`、前缀表构建耗时 `table_build_ms` 和命中率 `prefix_hit_rate_pct`。命中率按直接查表输出的字节数除以总还原字节数计算，逐位模式的查表指标留空。两种解码器均支持现有的树路径和规范 `.huf` 文件。
+
+要复现六份课程数据的配对实验，运行以下命令。每份原文件只压缩一次，两种解码器交替读取同一个规范 `.huf`，每种解码器跑三次并逐字节校验。
+
+```powershell
+python benchmark.py --compare-decoders --runs 3 --out work/decoder_benchmark.tsv
+```
+
+正式实验的 36 次校验均通过。按耗时中位数计算，查表版的解码速度为逐位版的 **1.27 至 2.30 倍**，前缀命中率为 **97.52% 至 100%**。[解码器配对实验数据](results/decoder_benchmark.tsv)
+
 ## 算法与文件格式
 
 1. 第一遍按 64 KiB 分块统计 0–255 各字节的频数。按频数、字节值将叶节点排序，放入第一个队列。每次在叶队列和合并队列的队首取出最小权重的两个节点，合并后放回合并队列末尾。权重相同优先取叶节点，先取出的节点为左孩子。
 2. `path` 模式沿树向左写 0、向右写 1。`canonical` 模式保留每个叶节点的深度，按（码长，字节值）升序重新分配码字。首个码字的整数值为 0；后续码字由前一码字加一，再按新旧码长差左移得到。单一符号约定使用一位的 `0`，空文件使用空表。
-3. 第二遍读取输入，查每个字节的码字，使用位缓冲区连续打包写入。两种解码器都从文件头恢复码表、构造解码树，逐位走到叶子后输出字节并回到根。解码端核对正文位数、补零和还原长度。
+3. 第二遍读取输入，查每个字节的码字，使用位缓冲区连续打包写入。解码器从文件头恢复码表并构造解码树。默认解码器用接下来的 8 个有效位索引 256 项前缀表，命中就输出一个字节并消耗该码字的实际位数。较长码字以及末尾不足 8 位的情况沿解码树逐位处理。解码端核对正文位数、补零和还原长度。
 
 | 文件部分（从头到尾） | 树路径版 | 规范版 |
 |---|---|---|
@@ -63,7 +83,7 @@ python -m unittest discover -s tests -v
 python benchmark.py --data student_data/04_huffman --runs 3 --out work/benchmark.tsv
 ```
 
-基准程序依次测试课件配套的 8 字节样例，以及 1 MiB、5 MiB 各三类输入。每个文件、每种模式跑 3 轮，每轮交替安排两种模式的先后顺序。每次编码和解码分别在新进程中计时，计入文件 I/O 与码表处理，逐字节比较在计时区间外完成。表中各项取三轮中位数。预处理时间包含第一次扫描、建树与生成码表，已计入编码总时间。峰值内存是整个进程的峰值工作集或驻留集，包含解释器。
+基准程序依次测试课件配套的 8 字节样例，以及 1 MiB、5 MiB 各三类输入。每个文件、每种模式跑 3 轮，每轮交替安排两种模式的先后顺序。两种编码模式均用逐位解码，以复现原实验。每次编码和解码分别在新进程中计时，计入文件 I/O 与码表处理，逐字节比较在计时区间外完成。表中各项取三轮中位数。预处理时间包含第一次扫描、建树与生成码表，已计入编码总时间。峰值内存是整个进程的峰值工作集或驻留集，包含解释器。
 
 本次环境为 Windows（10.0.26300）、AMD Ryzen 7 4800H、Python 3.12.16。下表为实测的完整压缩文件大小，单位为字节。每个单元格中的两个值依次对应树路径版和规范版。
 
@@ -81,6 +101,6 @@ python benchmark.py --data student_data/04_huffman --runs 3 --out work/benchmark
 | [huffman.py](huffman.py)、[main.py](main.py) | 编解码核心与命令行入口 |
 | [benchmark.py](benchmark.py)、[tests/](tests/) | 实验复现、样例回归、独立最小堆最优代价核验 |
 | [student_data/04_huffman/](student_data/04_huffman/) | 课程提供的原始输入 |
-| [results/](results/) | 双版本样例输出和实测统计 |
+| [results/](results/) | 双版本样例输出、编码方式对比和解码器配对实验 |
 | [实验报告 PDF](reports/Huffman课程实验报告.pdf)、[可编辑报告](reports/Huffman课程实验报告.md) | 算法、正确性、复杂度、实验和局限；成员信息按实际分工填写 |
 | [演示视频](demo/演示视频.mp4) | 小样例运行、无损验证与正式实验结果 |
