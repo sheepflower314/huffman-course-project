@@ -1,0 +1,2 @@
+file	mode	input_bytes	distinct_symbols	payload_bits	payload_bytes	header_bytes	compressed_bytes	preprocess_ms	encode_ms	decode_ms	roundtrip_ok
+demo_input.txt	canonical	8	3	11	2	29	31	0.499	4.165	5.877	true

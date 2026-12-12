@@ -1,0 +1,9 @@
+*.py text eol=lf
+*.md text eol=lf
+*.tsv text eol=lf
+*.bin binary
+*.huf binary
+*.mp4 binary
+*.pdf binary
+student_data/04_huffman/*.txt -text
+results/demo/*.restored.txt -text
