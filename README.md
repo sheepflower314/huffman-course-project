@@ -102,5 +102,5 @@ python benchmark.py --data student_data/04_huffman --runs 3 --out work/benchmark
 | [benchmark.py](benchmark.py)、[tests/](tests/) | 实验复现、样例回归、独立最小堆最优代价核验 |
 | [student_data/04_huffman/](student_data/04_huffman/) | 课程提供的原始输入 |
 | [results/](results/) | 双版本样例输出、编码方式对比和解码器配对实验 |
-| [实验报告 PDF](reports/Huffman课程实验报告.pdf)、[可编辑报告](reports/Huffman课程实验报告.md) | 算法、正确性、复杂度、实验和局限；成员信息按实际分工填写 |
+| [课程实验报告（Word）](reports/Huffman课程实验报告.docx) | 算法设计、正确性证明、复杂度分析、实验结果、局限与成员分工 |
 | [演示视频](demo/演示视频.mp4) | 小样例运行、无损验证与正式实验结果 |
